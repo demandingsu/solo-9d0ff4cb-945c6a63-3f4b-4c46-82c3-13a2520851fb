@@ -49,8 +49,8 @@ def sync(db: Session, cabinet_no: str) -> dict:
         sim.sim_generation = cmd.generation
         sim.sim_display = display
         cmd.status = "delivered"
-        from ..models import utcnow
-        cmd.delivered_at = utcnow()
+        from .. import clock
+        cmd.delivered_at = clock.now_naive()
         applied.append({"generation": cmd.generation, "command": cmd.command,
                         "display": display})
         receipt = _hold_or_report(db, sim, cmd.generation, display)

@@ -11,9 +11,18 @@ os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB}"
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from app import clock  # noqa: E402
 from app.db import init_engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import init_db  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def reset_demo_clock():
+    """演示快进偏移是进程内状态，每个用例前后归零。"""
+    clock.set_offset(0)
+    yield
+    clock.set_offset(0)
 
 
 @pytest.fixture(scope="session")

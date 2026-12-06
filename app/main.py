@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from . import config
 from .routers import jobs as jobs_router
 from .routers import simulator as sim_router
+from .routers import visits as visits_router
 from .seed import init_db
 
 
@@ -23,8 +24,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="展柜换件 API（电子纸展签 + 断线/丢回执模拟器）",
-    version="1.0.0",
+    title="展柜换件与前台补看 API（电子纸展签 + 断线/丢回执模拟器）",
+    version="1.1.0",
     lifespan=lifespan,
     description=(
         "## 换展流程\n"
@@ -35,12 +36,19 @@ app = FastAPI(
         "## 异常能力\n"
         "- 断线：`/sim/.../online {online:false}`，指令在服务端排队，`GET /api/jobs/{id}` 可查卡点；\n"
         "- 丢回执：`drop-receipts:true`，屏幕照更新但回报被截留，`held` 可查、`deliver-receipts` 可补发；\n"
-        "- 迟到旧回报：补发的旧代号回报只会产生 STALE_REPORT 流水，绝不推进当前工单。"
+        "- 迟到旧回报：补发的旧代号回报只会产生 STALE_REPORT 流水，绝不推进当前工单。\n\n"
+        "## 前台参观补看\n"
+        "`POST /api/visits/enter` 入馆（参观号 + 指定展品号 + 约定连续可看分钟数，服务端记时）；\n"
+        "`POST /api/visits/{visit_no}/exit` 离馆，按柜况台账（`GET /api/cabinet-ledger`）结算：\n"
+        "只有同一展柜连续开放且柜账始终是指定展品的那段才计入；取最长一段，达标记 `fulfilled`，\n"
+        "否则发 `compensation` 补看凭据。重复离馆原样返回（`replayed:true`）。\n"
+        "演示可用 `POST /api/demo/clock/advance` 只进不退地快进服务端办理时刻。"
     ),
 )
 
 app.include_router(jobs_router.router)
 app.include_router(sim_router.router)
+app.include_router(visits_router.router)
 
 
 @app.get("/", tags=["meta"], summary="服务自检")

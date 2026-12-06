@@ -14,7 +14,9 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Cabinet, Device, DeviceCommand, Job, JobEvent, SimDevice, utcnow
+from .. import clock
+from ..models import Cabinet, Device, DeviceCommand, Job, JobEvent, SimDevice
+from . import ledger
 
 TERMINAL_STATUSES = {"OPEN", "REJECTED", "ABORTED"}
 
@@ -81,9 +83,10 @@ def start_job(db: Session, cabinet_no: str, new_item_no: str) -> Job:
             job_id=job.id,
         )
     )
-    # 换展期间展柜停用、实物号暂撤
+    # 换展期间展柜停用、实物号暂撤；按停柜生效时刻记台账
     cabinet.is_open = False
     cabinet.current_item_no = None
+    ledger.record(db, cabinet_no, is_open=False, item_no=None, reason="swap_start")
     db.commit()
     db.refresh(job)
     return job
@@ -154,7 +157,7 @@ def ingest_report(db: Session, cabinet_no: str, generation: int, displayed_item:
         db.flush()
     device.last_report_generation = generation
     device.displayed_item = displayed_item
-    device.updated_at = utcnow()
+    device.updated_at = clock.now_naive()
 
     job = _active_job(db, cabinet_no)
     result = {"advanced": False, "stale": False, "status": job.status if job else None}
@@ -196,6 +199,9 @@ def ingest_report(db: Session, cabinet_no: str, generation: int, displayed_item:
             cabinet = db.get(Cabinet, job.cabinet_no)
             cabinet.is_open = True
             cabinet.current_item_no = job.new_item_no
+            # 放行生效时刻：参观侧只认这条台账
+            ledger.record(db, job.cabinet_no, is_open=True, item_no=job.new_item_no,
+                          reason="swap_open")
             _log(db, job, "OPEN_CONFIRMED", f"读回展品号 {displayed_item} 正确，展柜开放")
             result["advanced"] = True
         else:

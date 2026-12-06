@@ -1,14 +1,16 @@
 """ORM 模型：展柜、换展工单、设备、指令、事件、模拟器状态。"""
-from datetime import datetime, timezone
+from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    """模型默认时间：仍按服务端时钟取，便于测试/演示统一快进。"""
+    from . import clock
+    return clock.now()
 
 
 class Cabinet(Base):
@@ -55,6 +57,49 @@ class JobEvent(Base):
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     job: Mapped["Job"] = relationship(back_populates="events")
+
+
+class CabinetStateChange(Base):
+    """柜况台账：某时刻起展柜是否开放、柜账登记的是哪件展品。
+
+    参观计时只认这份台账：同一展柜连续开放、且柜账始终等于指定展品，
+    才算一段“可看时间”。换展停柜与读回正确后放行都会追加一行。
+    """
+
+    __tablename__ = "cabinet_state_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cabinet_no: Mapped[str] = mapped_column(
+        ForeignKey("cabinets.cabinet_no"), index=True, nullable=False
+    )
+    # 服务端受理时刻起生效
+    effective_at: Mapped[datetime] = mapped_column(DateTime, index=True, nullable=False)
+    is_open: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    item_no: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # seed / swap_start / swap_open 等，便于解释依据
+    reason: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class Visit(Base):
+    """一次入馆参观。
+
+    入馆登记参观号、指定展品号和约定连续可看分钟数；离馆时算出最长一段
+    连续可看时间并固化结论。重复离馆直接返回固化结果，不重算。
+    """
+
+    __tablename__ = "visits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    visit_no: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    item_no: Mapped[str] = mapped_column(String(128), nullable=False)
+    required_minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    exit_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 离馆时固化的完整结论（含依据与凭据），保证重复办理返回原样
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 离馆办理依据：截至离馆时刻的柜况台账快照（JSON）
+    basis_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Device(Base):
